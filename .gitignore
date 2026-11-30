@@ -1,0 +1,10 @@
+# 构建产物：target/ 下只保留 jar
+target/*
+!target/lab4.jar
+# 数据集与 Spark 运行中间文件
+data/
+work/
+spark-events/
+*.log
+.DS_Store
+.idea/

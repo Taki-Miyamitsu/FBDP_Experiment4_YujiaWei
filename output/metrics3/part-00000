@@ -1,0 +1,49 @@
+seed=2025
+split=0.7/0.3
+train=199830
+test=85455
+model=GBTClassifier
+ROC_AUC=0.821001
+PR_AUC=0.091542
+TP=1059
+TN=64437
+FP=19559
+FN=400
+Precision=0.051363
+Recall=0.725840
+F1=0.095937
+Accuracy=0.766438
+
+model=LogisticRegression
+ROC_AUC=0.790789
+PR_AUC=0.060307
+TP=1042
+TN=61772
+FP=22224
+FN=417
+Precision=0.044786
+Recall=0.714188
+F1=0.084287
+Accuracy=0.735054
+
+threshold=0.3 TP=1250 FP=33123 FN=209 Precision=0.0364 Recall=0.8568
+threshold=0.5 TP=1059 FP=19559 FN=400 Precision=0.0514 Recall=0.7258
+threshold=0.7 TP=738 FP=9291 FN=721 Precision=0.0736 Recall=0.5058
+threshold=0.8 TP=486 FP=4135 FN=973 Precision=0.1052 Recall=0.3331
+threshold=0.9 TP=140 FP=723 FN=1319 Precision=0.1622 Recall=0.0960
+
+importance org_bad_rate=0.2281
+importance CUST_PRODUCT_CNT=0.0911
+importance org_size_log=0.0710
+importance prod_per_acct=0.0701
+importance CUST_AUM_log=0.0649
+importance CUST_SAVING_AMT_log=0.0601
+importance CUST_ACCOUNT_CNT=0.0407
+importance CUST_ACCOUNT_LOST_CNT=0.0405
+importance CUST_ACCOUNT_OPEN_CNT=0.0404
+importance lost_rate=0.0381
+importance txn_cnt=0.0266
+importance CUST_DEBT_AMT_log=0.0227
+importance DR_CNT=0.0225
+importance CR_AMT_log=0.0198
+importance debt_ratio=0.0196
