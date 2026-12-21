@@ -1,9 +1,12 @@
 package lab4
 
+import org.apache.hadoop.fs.Path
+import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.{DataFrame, SparkSession}
+import org.apache.spark.sql.functions.{col, concat_ws}
 import org.apache.spark.sql.types._
 
-/** Spark SQL / ML 共用的数据加载 */
+/** 三个任务共用的表结构、数据读取与结果写出 */
 object Common {
 
   val profileSchema: StructType = StructType(Seq(
@@ -33,12 +36,22 @@ object Common {
     StructField("CR_AMT", money),
     StructField("CR_CNT", IntegerType)))
 
+  /** 合并后新文件的 21 个字段（CUST_ID + profile 9 列 + finance 11 列） */
+  val mergedFields: Array[String] = profileSchema.fieldNames ++ financeSchema.fieldNames.tail
+
   /** 使用显式 schema 读取：表头行（含 BOM）被 header=true 直接跳过 */
   def readCsv(spark: SparkSession, path: String, schema: StructType): DataFrame =
     spark.read.option("header", "true").option("mode", "FAILFAST").schema(schema).csv(path)
 
   /** 把 DataFrame 每行以 \t 拼接后写成单个文本文件目录 */
   def writeTsv(df: DataFrame, path: String): Unit =
-    df.select(org.apache.spark.sql.functions.concat_ws("\t", df.columns.map(c => df.col(c).cast("string")): _*).as("line"))
+    df.select(concat_ws("\t", df.columns.map(c => col(c).cast("string")): _*).as("line"))
       .coalesce(1).write.mode("overwrite").text(path)
+
+  /** 把 RDD 写成单个文本文件目录；目录已存在时先删除，与 writeTsv 的 overwrite 行为一致 */
+  def writeLines(lines: RDD[String], path: String): Unit = {
+    val target = new Path(path)
+    target.getFileSystem(lines.sparkContext.hadoopConfiguration).delete(target, true)
+    lines.coalesce(1).saveAsTextFile(path)
+  }
 }

@@ -18,7 +18,7 @@
 ```
 lab4/
 ├── src/main/scala/lab4/
-│   ├── Common.scala        # SQL/ML 共用：显式 schema 读 CSV、结果写出
+│   ├── Common.scala        # 共用：表结构、显式 schema 读 CSV、结果写出
 │   ├── Task1RDD.scala      # 任务1：RDD 编程
 │   ├── Task2SQL.scala      # 任务2：Spark SQL 编程
 │   └── Task3ML.scala       # 任务3：Spark ML 编程
@@ -28,18 +28,22 @@ lab4/
 ├── scripts/
 │   ├── start_cluster.sh / stop_cluster.sh   # 启停 Standalone 集群与 History Server
 │   ├── run_all.sh          # spark-submit 依次提交三个任务并整理输出
-│   └── plot_curves.py      # 绘制 ROC / PR 曲线
+│   ├── plot_curves.py      # 绘制 ROC / PR 曲线
+│   └── make_report_pdf.py  # 由 README.md 生成 PDF 报告
 ├── docs/screenshots/       # Web UI 截图
 ├── docs/figures/           # ROC / PR 曲线图
 ├── pom.xml
-└── README.md               # 本实验报告
+├── README.md               # 本实验报告
+└── 实验4_实验报告.pdf
 ```
 
 ```bash
-mvn -s maven-settings.xml package          # 生成 target/lab4.jar
+mvn package                                # 生成 target/lab4.jar
 ./scripts/start_cluster.sh                 # 启动 Master / Worker / History Server
 DATA_DIR=/path/to/csv ./scripts/run_all.sh # 默认读取仓库上级目录中的两个 CSV
-python3 scripts/plot_curves.py
+pip install matplotlib reportlab pillow    # 画图与生成 PDF 所需
+python3 scripts/plot_curves.py             # 生成 docs/figures/roc_pr.png
+python3 scripts/make_report_pdf.py         # 生成 PDF 报告（使用 macOS 自带字体）
 ```
 
 每个任务的提交命令形如：
@@ -58,12 +62,15 @@ spark-submit --master spark://localhost:7077 --class lab4.Task1RDD \
 
 字段顺序：`CUST_ID OPEN_ORG_NUM IDF_TYP_CD GENDER bad_good CUST_ACCOUNT_CNT CUST_PRODUCT_CNT CUST_TENURE_MONTHS CUST_ACCOUNT_OPEN_CNT CUST_ACCOUNT_LOST_CNT CUST_AUM CUST_ASSET_AMT CUST_DEBT_AMT CUST_SAVING_AMT CUST_FINA_AMT CUST_FOND_AMT CUST_NADEBT_AMT DR_AMT DR_CNT CR_AMT CR_CNT`
 
-**运行结果：** 共 285,285 行，每行 21 个字段，前 3 行如下：
+**运行结果：** 共 285,285 行，每行 21 个字段。前 3 行如下（文件中每个客户占一行、以制表符分隔，这里为便于阅读把资金类字段折到第二行）：
 
 ```
-1000000024  1101  ZR01  2  0  34  8  0  36  2  1940264.01  1940264.01  220403.03  1940264.01  0  0  0  725613.35  6  605444.87  4
-1000000515  0602  ZR01  1  0  5   5  0  5   0  318911.09   318911.09   0          70177.28    248733.81  0  0  0  0  311426.85  1
-1000003231  0602  ZR01  2  1  16  14 0  42  26 258547.65   258547.65   0          188565.1    0  69982.55  0  917332.1  10  895896.22  10
+1000000024  1101  ZR01  2  0  34   8  0  36   2
+    1940264.01  1940264.01  220403.03  1940264.01          0         0  0  725613.35   6  605444.87   4
+1000000515  0602  ZR01  1  0   5   5  0   5   0
+     318911.09   318911.09          0    70177.28  248733.81         0  0          0   0  311426.85   1
+1000003231  0602  ZR01  2  1  16  14  0  42  26
+     258547.65   258547.65          0    188565.1          0  69982.55  0   917332.1  10  895896.22  10
 ```
 
 ### 3.2 各开户机构客户数量以及资产统计（result1_2）
@@ -137,7 +144,9 @@ SELECT IDF_TYP_CD, CUST_ID, CUST_AUM FROM (
 WHERE rn <= 3 ORDER BY IDF_TYP_CD, rn
 ```
 
-这里用 `ROW_NUMBER` 而不用 `RANK`，以保证每类最多 3 条；AUM 相同时按客户号打破平局。18 种证件类型全部输出，共 51 行。其中 **ZR12 只有 2 名客户、ZR14 只有 1 名客户**，这两类按实际人数输出（16×3 + 2 + 1 = 51）。部分结果：
+这里用 `ROW_NUMBER` 而不用 `RANK`，以保证每类最多 3 条；AUM 相同时按客户号打破平局。18 种证件类型全部输出，共 51 行。其中 **ZR12 只有 2 名客户、ZR14 只有 1 名客户**，这两类按实际人数输出（16×3 + 2 + 1 = 51）。
+
+部分结果：
 
 | 证件类型 | 客户号 | AUM |
 | --- | --- | --- |
@@ -190,7 +199,7 @@ WHERE rn <= 3 ORDER BY IDF_TYP_CD, rn
 ### 5.3 模型与训练
 
 * **数据划分：** `randomSplit(Array(0.7, 0.3), seed = 2025)`，**randomSeed = 2025**。得到训练集 199,830 条（坏客户 3,425），测试集 85,455 条（坏客户 1,459）。
-* **可复现性处理：** `randomSplit` 的结果依赖上游分区。调试时发现，直接 `orderBy` 后再划分，两次运行的训练集大小不同（199,873 和 199,837），原因是范围分区的边界由采样决定。现在先 `repartition(1).sortWithinPartitions("CUST_ID")` 固定输入，再做划分。验证结果：local 模式运行两次、Standalone 集群运行一次，三次的划分和指标完全一致。
+* **可复现性处理：** `randomSplit` 的结果依赖上游分区。调试时发现，直接 `orderBy` 后再划分，两次运行的训练集大小不同（199,873 和 199,837），原因是范围分区的边界由采样决定。现在先 `repartition(1).sortWithinPartitions("CUST_ID")` 固定输入，再做划分。验证结果：local 模式与 Standalone 集群分别运行，划分、预测结果和全部指标完全一致。
 * **类别不均衡：** 坏客户只占约 1.7%，因此用 `weightCol` 按类别频率的反比加权：正例权重 29.17，负例权重 0.509。
 * **主模型：** `GBTClassifier`（maxIter=120, maxDepth=5, stepSize=0.1, subsamplingRate=0.8, featureSubsetStrategy=sqrt, minInstancesPerNode=20, seed=2025）。
 * **基线模型：** `LogisticRegression`（StandardScaler 标准化，regParam=0.001）。
@@ -198,12 +207,22 @@ WHERE rn <= 3 ORDER BY IDF_TYP_CD, rn
 
 ### 5.4 测试集结果（result3）
 
-result3 的格式为 `<客户号>\t<预测结果>\t<实际结果>`，共 85,455 行，由 GBT 模型在默认阈值 0.5 下给出。
+result3 的格式为 `<客户号>\t<预测结果>\t<实际结果>`，共 85,455 行，由 GBT 模型在默认阈值 0.5 下给出。前 5 行如下：
+
+```
+1000003231	1	1
+1000004314	1	0
+1000031501	1	0
+1000040320	1	0
+1000099871	1	0
+```
+
+测试集上的评估指标：
 
 | 指标 | GBT（提交模型） | 逻辑回归（基线） |
 | --- | --- | --- |
 | ROC-AUC | **0.8210** | 0.7908 |
-| PR-AUC | **0.0915** | 0.0603 |
+| PR-AUC | **0.0945** | 0.0602 |
 | TP | 1059 | 1042 |
 | TN | 64437 | 61772 |
 | FP | 19559 | 22224 |
@@ -213,9 +232,9 @@ result3 的格式为 `<客户号>\t<预测结果>\t<实际结果>`，共 85,455 
 | F1 | 0.0959 | 0.0843 |
 | Accuracy | 0.7664 | 0.7351 |
 
-ROC-AUC 与 PR-AUC 由 `BinaryClassificationEvaluator` 计算，混淆矩阵由预测结果分组计数得到，均使用 Spark 完成。
+ROC-AUC 与 PR-AUC 由 `BinaryClassificationEvaluator` 计算，混淆矩阵由预测结果分组计数得到，均使用 Spark 完成。该评估器默认把得分合并成约 1000 个分箱近似计算，箱边界还会随分区变化：GBT 的 PR-AUC 近似值为 0.0915，精确值为 0.0945。因此这里设 `numBins=0`，不分箱，直接求精确值。
 
-![ROC 与 PR 曲线](docs/figures/roc_pr.png)
+![图 1　测试集上的 ROC 与 PR 曲线](docs/figures/roc_pr.png)
 
 **不同阈值下的 GBT 表现**（可按审核人力调整阈值）：
 
@@ -230,43 +249,45 @@ ROC-AUC 与 PR-AUC 由 `BinaryClassificationEvaluator` 计算，混淆矩阵由�
 **特征重要性前 8：** org_bad_rate 0.228、CUST_PRODUCT_CNT 0.091、org_size_log 0.071、prod_per_acct 0.070、CUST_AUM_log 0.065、CUST_SAVING_AMT_log 0.060、CUST_ACCOUNT_CNT 0.041、CUST_ACCOUNT_LOST_CNT 0.041。
 
 **结果分析：**
-* GBT 的 ROC-AUC 为 0.82，排序能力明显好于逻辑回归。PR-AUC 为 0.092，约为随机基线（正例占比 0.0171）的 5.4 倍。
+* GBT 的 ROC-AUC 为 0.82，排序能力明显好于逻辑回归。PR-AUC 为 0.094，约为随机基线（正例占比 0.0171）的 5.5 倍。
 * 正负样本约 1:57，所以 Precision 普遍偏低。作为“风险初筛”模型，默认阈值下召回了 72.6% 的坏客户，同时排除了约 77% 的好客户，适合作为人工复核前的第一道过滤。如果审核资源有限，可以把阈值提高到 0.8～0.9，换取约 2～3 倍的精确率。
 * 机构维度的历史坏账率是最重要的特征，其次是产品持有数，这与任务 2.3 中 U 形的坏客户率分布一致。
 
 ## 六、Web 页面截图
 
+截图取自 2026-11-29 的 Standalone 集群运行。之后整理过代码结构，用新代码在集群上重跑，全部 result 文件的内容与该次运行一致。
+
 **Spark Master UI：** 1 个 Worker 存活，3 个应用全部 FINISHED。
 
-![Master UI](docs/screenshots/01_master_ui.png)
+![图 2　Spark Master 页面](docs/screenshots/01_master_ui.png)
 
 **History Server：** 三个应用的运行记录。
 
-![History Server](docs/screenshots/02_history_server.png)
+![图 3　History Server 页面](docs/screenshots/02_history_server.png)
 
 **任务1（RDD）的 Jobs 页面与 Job 详情：**
 
-![Task1 Jobs](docs/screenshots/03_task1_jobs.png)
+![图 4　任务1 的 Jobs 页面](docs/screenshots/03_task1_jobs.png)
 
-![Task1 Job detail](docs/screenshots/04_task1_dag.png)
+![图 5　任务1 文件合并 Job 的 DAG 与 Stage](docs/screenshots/04_task1_dag.png)
 
 **任务2（SQL）的 Jobs 与 SQL 页面：**
 
-![Task2 Jobs](docs/screenshots/05_task2_jobs.png)
+![图 6　任务2 的 Jobs 页面（部分）](docs/screenshots/05_task2_jobs.png)
 
-![Task2 SQL](docs/screenshots/06_task2_sql.png)
+![图 7　任务2 的 SQL 页面](docs/screenshots/06_task2_sql.png)
 
 **任务3（ML）的 Jobs 与 Executors 页面：**
 
-![Task3 Jobs](docs/screenshots/07_task3_jobs.png)
+![图 8　任务3 的 Jobs 页面（部分）](docs/screenshots/07_task3_jobs.png)
 
-![Task3 Executors](docs/screenshots/08_task3_executors.png)
+![图 9　任务3 的 Executors 页面](docs/screenshots/08_task3_executors.png)
 
 ## 七、不足与改进
 
 1. **性能：**
    * 任务1在写出 result1_1 后又重新读入，这是为了满足“根据新文件统计”的要求。如果只追求效率，可以直接复用缓存的 `merged` RDD，省掉一次磁盘读写。
-   * RDD 的 `join` 会对两表都做 shuffle。两表 key 完全一一对应，若事先用同一个 `HashPartitioner` 分区，可以把它变成窄依赖。
+   * RDD 的 `join` 会对两表各做一次 shuffle。本实验只 join 一次，事先用 `HashPartitioner` 分区同样要 shuffle，并不会更快；如果之后还要按 CUST_ID 多次 join，可以先 `partitionBy` 并缓存，让后续的 join 变成窄依赖。
    * 任务1、2目前用 `coalesce(1)` 写出单个文件，方便查看；数据量很大时应保留多分区并行写出。
    * 任务3为保证可复现，在划分前把数据收敛到单分区。几十万行时代价很小，但在大数据量下会成为瓶颈，可以改为基于 `hash(CUST_ID, seed)` 的确定性划分。
 2. **扩展性：**
@@ -276,4 +297,4 @@ ROC-AUC 与 PR-AUC 由 `BinaryClassificationEvaluator` 计算，混淆矩阵由�
    * 目前没有做超参数搜索。可以在训练集内用 `CrossValidator` 或 `TrainValidationSplit`，以 PR-AUC 为指标调优 maxDepth、maxIter 等参数。
    * 可以尝试 `RandomForestClassifier`、`FMClassifier`，或用欠采样、集成方法处理不均衡。
    * 目标编码只在训练集上整体计算，用 K 折 out-of-fold 编码能进一步降低过拟合。
-   * 不同随机划分下 AUC 有约 ±0.02 的波动（另一种划分下 GBT 的 AUC 为 0.855），说明评估结果受划分影响，最好用交叉验证给出均值和方差。
+   * 换用 seed=1 和 42 重跑，GBT 的 ROC-AUC 分别为 0.816 和 0.824，PR-AUC 分别为 0.100 和 0.106；seed=2025 时为 0.821 和 0.094。评估结果受划分影响，最好用交叉验证给出均值和方差。

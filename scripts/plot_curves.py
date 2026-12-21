@@ -13,7 +13,7 @@ LAB = Path(__file__).resolve().parent.parent
 OUT = LAB / "output"
 FIG = LAB / "docs" / "figures"
 FIG.mkdir(parents=True, exist_ok=True)
-plt.rcParams["font.sans-serif"] = ["Arial Unicode MS", "STHeiti", "PingFang SC"]
+plt.rcParams["font.sans-serif"] = ["Songti SC", "STSong"]  # 图中文字与报告一致，用宋体
 plt.rcParams["axes.unicode_minus"] = False
 
 
@@ -34,6 +34,7 @@ def metric(key, model="GBTClassifier"):
             cur = line.split("=", 1)[1]
         elif cur == model and line.startswith(key + "="):
             return float(line.split("=", 1)[1])
+    raise KeyError(f"metrics3 中没有 {model} 的 {key}")
 
 
 fig, axes = plt.subplots(1, 2, figsize=(11, 4.6))
@@ -51,7 +52,8 @@ ax.grid(alpha=0.3)
 
 r, p = load("pr3")
 ax = axes[1]
-base = 1459 / 85455
+tp, tn, fp, fn = (metric(k) for k in ("TP", "TN", "FP", "FN"))
+base = (tp + fn) / (tp + tn + fp + fn)  # 测试集正例占比，即随机猜测的精确率
 ax.plot(r[1:], p[1:], color="#2a6fdb", lw=2, label=f"GBT  (PR-AUC = {metric('PR_AUC'):.4f})")
 ax.axhline(base, color="#999", ls="--", lw=1, label=f"正例占比基线 ({base:.4f})")
 ax.set_xlabel("召回率 Recall")
